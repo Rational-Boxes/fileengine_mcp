@@ -14,6 +14,9 @@ dependencies = [
     "pydantic>=2.0",
     "starlette>=0.40",
     "uvicorn>=0.30",
+    # The shared revocation state (jti denylist + S5 per-user epoch) lives in
+    # the platform Redis; token_revocation.py fails closed without a client.
+    "redis>=5.0",
 ]
 # The FileEngine Python client (`fileengine`, from ../python_interface) is
 # reused at runtime. Install it (`pip install ../python_interface`) or rely on
