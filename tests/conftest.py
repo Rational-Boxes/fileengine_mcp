@@ -179,3 +179,17 @@ def _admitting_tenant_gate():
     TENANT_GATE._source = saved_source
     TENANT_GATE._cache.clear()
     TENANT_GATE._cache.update(saved_cache)
+
+
+# ── the S5 revocation epoch ─────────────────────────────────────────────────
+#
+# A Bearer now asks Redis for auth:revoked_user:{tenant}:{uid}. Unit tests must
+# not depend on a reachable (or password-free) Redis: unknown fails closed and
+# every Bearer test would read as a refusal. Only the epoch lookup is replaced
+# (no suspension recorded); tests of the epoch install their own checker.
+@pytest.fixture(autouse=True)
+def _no_revocation_epoch(monkeypatch):
+    from fileengine_mcp import token_revocation as tr
+    monkeypatch.setattr(tr, "_default",
+                        tr.RevocationChecker.from_env(epoch_lookup=lambda key: tr.NO_EPOCH))
+    yield

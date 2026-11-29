@@ -29,6 +29,7 @@ import base64
 import logging
 import os
 
+from . import token_revocation
 from .ldap_auth import Identity, resolve_roles
 from .tenant_state import TenantStateGate
 
@@ -98,7 +99,8 @@ def resolve_identity(auth_header: str, tenant: str, config, store: TokenStore) -
     if not auth_header:
         return None
     if auth_header.startswith("Bearer "):
-        identity = store.resolve(auth_header[len("Bearer "):].strip())
+        bearer = auth_header[len("Bearer "):].strip()
+        identity = store.resolve(bearer)
         if identity is None:
             return None
         # A token is bound to the tenant it was issued for, with the roles held
@@ -108,6 +110,13 @@ def resolve_identity(auth_header: str, tenant: str, config, store: TokenStore) -
         if identity.tenant != tenant:
             log.warning("MCP door refused %s: token issued for tenant %r used for %r",
                         identity.user or "<unknown>", identity.tenant, tenant)
+            return None
+        # S5 auto_disable: suspension purges the key:secret, but a bearer issued
+        # from it lives on for MCP_TOKEN_TTL without asking again. The per-user
+        # revocation epoch for this tenant ends it; the issue time is its iat.
+        if not token_revocation.permits_user(tenant, identity.user, store.issued_at(bearer)):
+            log.warning("MCP door refused %s: session revoked in tenant %r",
+                        identity.user or "<unknown>", tenant)
             return None
         return _gated(identity, tenant)
     basic = decode_basic(auth_header)
