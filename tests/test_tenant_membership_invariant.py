@@ -71,9 +71,11 @@ def _cfg(**kw):
 def test_roles_come_only_from_the_pinned_tenants_ou():
     cfg = _cfg()
     conn = _FakeConn({"ou=beta,ou=tenants,dc=x": ["administrators"]})
-    # `administrators` in beta must not become system_admin in alpha.
+    # `administrators` in beta must not become an admin role in alpha.
     assert tenant_access.roles_in_tenant(conn, cfg, "uid=alice", "alpha") == []
-    assert "system_admin" in tenant_access.roles_in_tenant(conn, cfg, "uid=alice", "beta")
+    beta = tenant_access.roles_in_tenant(conn, cfg, "uid=alice", "beta")
+    # ...and in beta it maps to tenant_admin, never break-glass system_admin (S12).
+    assert "tenant_admin" in beta and "system_admin" not in beta
 
 
 def test_bind_without_a_group_in_the_pinned_tenant_is_not_authenticated(monkeypatch):
