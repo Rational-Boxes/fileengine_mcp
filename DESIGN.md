@@ -213,8 +213,8 @@ a human and can hold them to it.
 - **`purge_old_versions` / any version-culling** — not exposed under any flag or
   role, and `destroy` is not in the credential either. (§1)
 - Role/ACL administration (`create_role`, `grant_permission`, …) and admin ops
-  (`trigger_sync`) — out of scope for an agent-facing surface; manage those via
-  the CLI / HTTP bridge.
+  — out of scope for an agent-facing surface; manage those via the CLI / HTTP
+  bridge. (`trigger_sync` was retired from the core altogether.)
 
 ---
 

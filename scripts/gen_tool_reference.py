@@ -82,7 +82,7 @@ async def main() -> None:
     out.append("- **Delete of any kind** — hard or soft. This door's service credential "
                "is issued `read write restore`, so the core refuses every removal RPC "
                "to it; the tool surface is cut to match.")
-    out.append("- Role/ACL administration and `trigger_sync` — manage via the CLI / HTTP bridge.")
+    out.append("- Role/ACL administration — manage via the CLI / HTTP bridge.")
     print("\n".join(out))
 
 
