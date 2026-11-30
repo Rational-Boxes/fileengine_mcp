@@ -41,4 +41,4 @@ Surface for this configuration: **20 tools**. The set depends on `MCP_READ_ONLY`
 
 - **`purge_old_versions` / any version culling** — under no flag or role.
 - **Delete of any kind** — hard or soft. This door's service credential is issued `read write restore`, so the core refuses every removal RPC to it; the tool surface is cut to match.
-- Role/ACL administration and `trigger_sync` — manage via the CLI / HTTP bridge.
+- Role/ACL administration — manage via the CLI / HTTP bridge.
