@@ -213,6 +213,31 @@ def test_a_rejected_query_is_its_own_failure(monkeypatch):
         _client().search("", user="jo", roles=[], tenant="acme")
 
 
+def test_a_422_from_csai_is_a_bad_request_like_400(monkeypatch):
+    """Decision 4 (2026-12-30): csai answers a body that fails validation with
+    FastAPI's 422, and that is the request's fault exactly as a 400 is. It used to
+    surface as a RuntimeError ("csai returned 422"), i.e. as a service fault."""
+    from fileengine_mcp.csai_client import BadRequest
+    detail = [{"type": "string_too_long", "loc": ["body", "query"],
+               "msg": "String should have at most 4096 characters"}]
+    monkeypatch.setattr("urllib.request.urlopen", _Recorder(error=_http_error(422, detail)))
+    with pytest.raises(BadRequest) as e:
+        _client().search("q" * 5000, user="jo", roles=[], tenant="acme")
+    assert "at most 4096 characters" in str(e.value)
+    monkeypatch.setattr("urllib.request.urlopen", _Recorder(error=_http_error(422, detail)))
+    with pytest.raises(BadRequest):
+        _client().get_text("f1", user="jo", roles=[], tenant="acme")
+
+
+@pytest.mark.parametrize("code", [500, 502, 503])
+def test_a_server_side_failure_stays_a_service_fault(monkeypatch, code):
+    from fileengine_mcp.csai_client import BadRequest
+    monkeypatch.setattr("urllib.request.urlopen", _Recorder(error=_http_error(code, "x")))
+    with pytest.raises(RuntimeError) as e:
+        _client().search("q", user="jo", roles=[], tenant="acme")
+    assert not isinstance(e.value, BadRequest)
+
+
 def test_search_on_an_unwired_deployment_says_so():
     from fileengine_mcp.csai_client import ExtractionNotConfigured
     with pytest.raises(ExtractionNotConfigured):

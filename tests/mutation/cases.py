@@ -9,6 +9,10 @@ TS = "src/fileengine_mcp/tenant_state.py"
 TK = "src/fileengine_mcp/token_store.py"
 TR = "src/fileengine_mcp/token_revocation.py"
 S = "src/fileengine_mcp/server.py"
+A = "src/fileengine_mcp/http_app.py"
+C = "src/fileengine_mcp/config.py"
+CS = "src/fileengine_mcp/csai_client.py"
+T = "tests/test_tenant_name_rule.py"
 F = "tests/fuzz/test_fuzz_inputs.py"
 W = "tests/test_guard_wiring_offline.py"
 
@@ -50,9 +54,12 @@ CASES = [
          replace="if explicit and explicit not in reserved:",
          tests=[F + "::test_fuzz_extract_tenant_never_yields_a_reserved_label"]),
     dict(id="M10", file=H, desc="<tenant>-<iface> host label not split",
-         find='first = labels[0].strip().lower().split("-", 1)[0]',
-         replace='first = labels[0].strip().lower()',
-         tests=[F + "::test_fuzz_extract_tenant_never_yields_a_reserved_label"]),
+         find='raw = labels[0].strip().split("-", 1)[0]',
+         replace='raw = labels[0].strip()',
+         # The fuzz property alone no longer kills it: an unsplit "acme-drive"
+         # now fails the tenant-name rule and falls to the default anyway.
+         tests=[F + "::test_fuzz_extract_tenant_never_yields_a_reserved_label",
+                T + "::test_a_host_label_keeps_the_interface_split_and_lower_casing"]),
     dict(id="M11", file=TA, desc="'*' no longer escaped in LDAP filter values",
          find='if ch in "\\\\*()\\x00" else ch',
          replace='if ch in "\\\\()\\x00" else ch',
@@ -104,5 +111,51 @@ CASES = [
     dict(id="M23", file=S, desc="a denial audited as ok",
          find='audit.record(tool=tool_name, uid=uid, result="denied"',
          replace='audit.record(tool=tool_name, uid=uid, result="ok"',
-         tests=[W + "::test_the_allowlist_admits_a_descendant_and_refuses_a_sibling"]),
+         tests=[W + "::test_the_allowlist_admits_a_descendant_and_refuses_a_sibling"]),    # fix/hardening-findings regression
+    dict(id="M24", file=TR, desc="non-finite iat accepted again (never revocable)",
+         find="    return n if math.isfinite(n) else None",
+         replace="    return n",
+         tests=["tests/fuzz/test_fuzz_inputs.py::test_a_non_finite_iat_is_refused_when_an_epoch_exists"]),
+    # decision 1: the tenant name rule
+    dict(id="M25", file=TA, desc="tenant name rule uses match (prefix) not fullmatch",
+         find="return name if TENANT_NAME.fullmatch(name) else \"\"",
+         replace="return name if TENANT_NAME.match(name) else \"\"",
+         tests=[T, F + "::test_fuzz_valid_tenant_name_matches_the_oracle"]),
+    dict(id="M26", file=TA, desc="non-ASCII accepted before lower-casing (KELVIN SIGN -> k)",
+         find="if not isinstance(value, str) or not value.isascii():",
+         replace="if not isinstance(value, str):",
+         tests=[T, F + "::test_fuzz_valid_tenant_name_matches_the_oracle"]),
+    dict(id="M27", file=H, desc="unusable X-Tenant passed through verbatim again",
+         find="        return valid_tenant_name(explicit)",
+         replace="        return valid_tenant_name(explicit) or explicit",
+         tests=[T, F + "::test_fuzz_extract_tenant_never_yields_a_reserved_label"]),
+    dict(id="M28", file=H, desc="unusable Host label passed through",
+         find="            return valid_tenant_name(raw) or default",
+         replace="            return first",
+         tests=[T, F + "::test_fuzz_extract_tenant_never_passes_an_unusable_name_through"]),
+    dict(id="M28b", file=H, desc="Host label validated after lower-casing (KELVIN SIGN -> 'k')",
+         find="            return valid_tenant_name(raw) or default",
+         replace="            return valid_tenant_name(first) or default",
+         tests=[T]),
+    dict(id="M29", file=A, desc="MCP endpoint no longer refuses an unusable X-Tenant",
+         find="        if not tenant:\n            return await _BAD_TENANT(scope, receive, send)\n",
+         replace="",
+         tests=[T + "::test_the_mcp_endpoint_answers_400_to_an_unusable_x_tenant"]),
+    dict(id="M30", file=A, desc="token endpoint no longer refuses an unusable X-Tenant",
+         find="    if not tenant:\n        return JSONResponse({\"error\": \"invalid X-Tenant\"}, status_code=400)\n",
+         replace="",
+         tests=[T + "::test_the_token_endpoint_answers_400_to_an_unusable_x_tenant"]),
+    # decision 4: unexpected upstream status, out-of-range config
+    dict(id="M31", file=CS, desc="a 422 from csai is a service fault again",
+         find="if e.code in (400, 422):",
+         replace="if e.code == 400:",
+         tests=["tests/test_read_text.py::test_a_422_from_csai_is_a_bad_request_like_400"]),
+    dict(id="M32", file=C, desc="a negative cap is accepted at startup",
+         find="            if value < 0:",
+         replace="            if value < -1:",
+         tests=["tests/test_config_ranges.py"]),
+    dict(id="M33", file=S, desc="the HTTP entry point skips the config check",
+         find="    _check_config()\n    _banner(\"streamable-http\")",
+         replace="    _banner(\"streamable-http\")",
+         tests=["tests/test_config_ranges.py::test_the_entry_points_refuse_to_start_on_a_negative_cap"]),
 ]
