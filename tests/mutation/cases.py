@@ -104,5 +104,9 @@ CASES = [
     dict(id="M23", file=S, desc="a denial audited as ok",
          find='audit.record(tool=tool_name, uid=uid, result="denied"',
          replace='audit.record(tool=tool_name, uid=uid, result="ok"',
-         tests=[W + "::test_the_allowlist_admits_a_descendant_and_refuses_a_sibling"]),
+         tests=[W + "::test_the_allowlist_admits_a_descendant_and_refuses_a_sibling"]),    # fix/hardening-findings regression
+    dict(id="M24", file=TR, desc="non-finite iat accepted again (never revocable)",
+         find="    return n if math.isfinite(n) else None",
+         replace="    return n",
+         tests=["tests/fuzz/test_fuzz_inputs.py::test_a_non_finite_iat_is_refused_when_an_epoch_exists"]),
 ]

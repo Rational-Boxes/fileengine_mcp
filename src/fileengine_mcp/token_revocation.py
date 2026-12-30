@@ -51,6 +51,7 @@ same ``AUTH_REVOCATION_ENABLED`` switch as the jti check.
 """
 from __future__ import annotations
 
+import math
 import os
 import sys
 import threading
@@ -91,9 +92,12 @@ def _as_seconds(iat: object) -> Optional[float]:
     if iat is None or isinstance(iat, bool):
         return None
     try:
-        return float(iat)
-    except (TypeError, ValueError):
+        n = float(iat)
+    except (TypeError, ValueError, OverflowError):
         return None
+    # inf/1e309 would be "after" every revocation epoch, so such a token could
+    # never be revoked; NaN compares false either way. Neither is usable.
+    return n if math.isfinite(n) else None
 
 
 class RevocationChecker:

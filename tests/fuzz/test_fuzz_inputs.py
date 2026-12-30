@@ -293,20 +293,18 @@ def test_fuzz_revocation_epoch_against_out_of_range_iats():
             continue
         try:
             num = None if iat is None or isinstance(iat, bool) else float(iat)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             num = None
-        if num is None or math.isnan(num):
+        if num is None or not math.isfinite(num):
             assert got is False, ctx
-        elif math.isfinite(num):
+        else:
             assert got is (num > epoch), ctx
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "PRODUCT GAP: token_revocation._as_seconds accepts float('inf'), so a token "
-    "whose iat is Infinity (or the string 'inf') is issued 'after' every "
-    "revocation epoch and can never be revoked. Non-finite iats should be "
-    "refused like a missing one."))
-@pytest.mark.parametrize("iat", [float("inf"), "inf", "Infinity", 1e309])
+# Formerly a pinned product gap: an Infinity iat was "after" every epoch, so
+# the token could never be revoked. Non-finite (and float-overflowing) iats are
+# now refused like a missing one.
+@pytest.mark.parametrize("iat", [float("inf"), "inf", "Infinity", 1e309, float("-inf"), 10**400])
 def test_a_non_finite_iat_is_refused_when_an_epoch_exists(iat):
     checker = tr.RevocationChecker(cache_ttl=0, lookup=lambda j: False,
                                    epoch_lookup=lambda key: 2000)
