@@ -54,6 +54,9 @@ MONITORING_PATHS = {"/healthz", "/readyz", "/metrics"}
 
 _FORBIDDEN = JSONResponse({"error": "forbidden"}, status_code=403)
 
+#: An X-Tenant that is not a tenant name ([a-z0-9_]+): refused, never passed on.
+_BAD_TENANT = JSONResponse({"error": "invalid X-Tenant"}, status_code=400)
+
 
 def monitoring_allowlist() -> set[str]:
     """Client IPs permitted to reach the monitoring routes (empty = unrestricted).
@@ -101,6 +104,8 @@ class AuthMiddleware:
 
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
         tenant = extract_tenant(headers, headers.get("host", ""), self.config.tenant)
+        if not tenant:
+            return await _BAD_TENANT(scope, receive, send)
         identity = resolve_identity(headers.get("authorization", ""), tenant, self.config, self.store)
         if identity is None or not identity.authenticated:
             return await _UNAUTH(scope, receive, send)
@@ -161,6 +166,8 @@ async def _token_endpoint(request: Request) -> JSONResponse:
     store: TokenStore = request.app.state.token_store
     config = request.app.state.config
     tenant = extract_tenant(dict(request.headers), request.headers.get("host", ""), config.tenant)
+    if not tenant:
+        return JSONResponse({"error": "invalid X-Tenant"}, status_code=400)
     uid = get_verifier(config).verify(key_id, secret, tenant, "mcp")
     if uid is None:
         return JSONResponse({"error": "authentication failed"}, status_code=401)

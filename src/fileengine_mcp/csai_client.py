@@ -82,7 +82,9 @@ class CsaiTextClient:
             detail = _detail(e)
             if e.code == 403:
                 raise TextForbidden(detail or path) from None
-            if e.code == 400:
+            # 422 is csai's (FastAPI's) answer to a body that fails validation:
+            # the same "the request itself is unusable" as 400, so the same error.
+            if e.code in (400, 422):
                 raise BadRequest(detail or "rejected by convert_search_ai") from None
             # 404 is two different answers on one status: the route is off for the
             # whole deployment, or this one file has no extracted text. Told apart
@@ -117,7 +119,12 @@ class CsaiTextClient:
 
 def _detail(e: urllib.error.HTTPError) -> str:
     try:
-        return str(json.loads(e.read().decode() or "{}").get("detail", ""))
+        detail = json.loads(e.read().decode() or "{}").get("detail", "")
+        # A 422's detail is FastAPI's list of validation errors: keep the messages.
+        if isinstance(detail, list):
+            return "; ".join(str(d.get("msg", d)) if isinstance(d, dict) else str(d)
+                             for d in detail)
+        return str(detail)
     except Exception:                                   # noqa: BLE001
         return ""
 

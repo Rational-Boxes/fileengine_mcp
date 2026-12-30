@@ -17,6 +17,7 @@
 
 A ``.env`` file in the working directory is loaded automatically (without
 overriding values already set in the environment)."""
+import logging
 import os
 
 
@@ -41,7 +42,33 @@ def _bool(key: str, default: bool = False) -> bool:
     return default if v is None else v.strip().lower() in ("1", "true", "yes", "on")
 
 
+log = logging.getLogger("fileengine_mcp.config")
+
+#: Per-call caps where 0 means "no limit". A negative one used to refuse every
+#: call -- fail-closed, but always an operator mistake -- so it now refuses startup.
+CAP_KEYS = (("MCP_MAX_READ_BYTES", "max_read_bytes"),
+            ("MCP_MAX_WRITE_BYTES", "max_write_bytes"),
+            ("MCP_MAX_RESULTS", "max_results"))
+
+
+class ConfigError(ValueError):
+    """A configured value is out of range; the service must not start with it."""
+
+
 class Config:
+    def check(self) -> None:
+        """Refuse an out-of-range setting, logging the key and its value.
+
+        Called by both entry points before serving, so a bad value stops the
+        process with one line naming what to fix rather than refusing every call."""
+        for key, attr in CAP_KEYS:
+            value = getattr(self, attr)
+            if value < 0:
+                msg = (f"{key}={value} is out of range: a cap must be 0 (no limit) "
+                       f"or a positive number")
+                log.error("refusing to start: %s", msg)
+                raise ConfigError(msg)
+
     def __init__(self) -> None:
         # gRPC core
         self.grpc_host = _env("FILEENGINE_GRPC_HOST", "localhost")

@@ -76,12 +76,54 @@ def test_fuzz_extract_tenant_never_yields_a_reserved_label(monkeypatch):
         ctx = where(i, "extract_tenant", (headers, host))
         assert isinstance(out, str), ctx
         assert out == "default" or out.strip().lower() not in reserved, ctx
-        explicit = (headers.get("x-tenant") or "").strip()
+        explicit = (headers.get("x-tenant") or "").strip(" \t")   # HTTP OWS only
         if explicit and explicit.lower() not in reserved:
-            assert out == explicit, ctx                  # an explicit pin is obeyed verbatim
+            # An explicit pin is obeyed only if it is a tenant name (lower-cased);
+            # anything else is refused (""), never passed through verbatim.
+            want = explicit.lower() if TENANT_NAME_ORACLE(explicit) else ""
+            assert out == want, ctx
         elif out != "default":
-            # derived from the host: one lower-case label, no port, no hyphen part
-            assert out == out.lower() and "." not in out and ":" not in out and "-" not in out, ctx
+            # derived from the host: one tenant-name label, no port, no hyphen part
+            assert TENANT_NAME_ORACLE(out), ctx
+
+
+def TENANT_NAME_ORACLE(value) -> bool:
+    """Decision 1, written independently of tenant_access.valid_tenant_name: an
+    ASCII string whose lower-case form is one or more of [a-z0-9_]."""
+    return (isinstance(value, str) and len(value) > 0
+            and all(c in "abcdefghijklmnopqrstuvwxyz0123456789_" for c in value.lower())
+            and value.isascii())
+
+
+def test_fuzz_valid_tenant_name_matches_the_oracle():
+    r = rng("valid_tenant_name")
+    alphabet = "abcXYZ019_-.,= +\\\x00\n\téKİаK*"
+    for i in range(ITERATIONS):
+        kind = r.randrange(3)
+        if kind == 0:
+            value = "".join(r.choice(alphabet) for _ in range(r.randint(0, 12)))
+        elif kind == 1:
+            value = hostile_string(r)
+        else:
+            value = r.choice([*WRONG_TYPES, *NUMBERS, "acme\n", "ACME", "a" * 5000])
+        out = tenant_access.valid_tenant_name(value)
+        ctx = where(i, "valid_tenant_name", value)
+        if TENANT_NAME_ORACLE(value):
+            assert out == value.lower(), ctx
+        else:
+            assert out == "", ctx
+
+
+def test_fuzz_extract_tenant_never_passes_an_unusable_name_through(monkeypatch):
+    monkeypatch.delenv("LOGIN_SUBDOMAIN", raising=False)
+    r = rng("extract_tenant_rule")
+    for i in range(ITERATIONS):
+        junk = r.choice([*STRINGS, rand_text(r), "acme\n", "a,ou=x", "Kcme", "A_B"])
+        headers = {"x-tenant": junk} if r.random() < 0.5 else {}
+        host = r.choice([f"{junk}.example.com", f"{junk}-drive.example.com", "x.y.z"])
+        out = http_auth.extract_tenant(headers, host, "default")
+        assert out in ("", "default") or TENANT_NAME_ORACLE(out) and out == out.lower(), \
+            where(i, "extract_tenant", (headers, host))
 
 
 # ── subtree containment vs an oracle ─────────────────────────────────────────

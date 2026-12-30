@@ -45,7 +45,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
 from . import audit
-from .config import Config, load_dotenv
+from .config import Config, ConfigError, load_dotenv
 from .guards import (GuardError, cap_read_bytes, cap_results, cap_write_bytes,
                      read_capped, within_allowlist)
 from .ldap_auth import resolve_roles
@@ -641,8 +641,17 @@ def _banner(transport: str) -> None:
     )
 
 
+def _check_config() -> None:
+    """Refuse to start on an out-of-range setting (logged by Config.check)."""
+    try:
+        config.check()
+    except ConfigError as e:
+        raise SystemExit(f"MCP refused to start: {e}") from None
+
+
 def main() -> None:
     """Console entry point — runs the MCP server over stdio."""
+    _check_config()
     # stdio has no per-request auth, so it needs the process identity that the
     # bootstrap above tried to establish.
     if identity is None:
@@ -666,6 +675,7 @@ def main_http() -> None:
 
     from .http_app import build_app
 
+    _check_config()
     _banner("streamable-http")
     host = config.http_host
     port = config.http_port
