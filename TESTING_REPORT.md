@@ -113,3 +113,29 @@ Checked at 500 iterations on seeds 20261230 and 1 to 5.
 - scope_claims_to_tenant would iterate the characters of a string `roles` claim. The claims are signed, so this is low risk.
 - A negative cap refuses everything. That fails closed, but it is probably a config error that should be rejected at startup.
 - Live suites (phase0 to phase4 live parts, monitoring live) need an issued MCP service credential and a running core. They were not run here.
+
+## Resolved (fix/hardening-findings, 2026-12-30)
+
+| bug | fix |
+|---|---|
+| non-finite iat is never revocable | `src/fileengine_mcp/token_revocation.py` `_as_seconds`: a non-finite value (inf, "Infinity", 1e309, -inf, NaN) or an int too large for a float (previously an uncaught OverflowError) is "no usable iat", so it is refused whenever a revocation epoch exists |
+
+The strict xfail is now a normal test (6 params, adding -inf and 10**400); the
+epoch fuzz target now asserts every non-finite iat is refused. New mutant M24:
+**24 killed, 0 survived**.
+
+Counts after: 204 passed, 23 skipped, 0 xfailed
+(`PYTHONPATH=src:../python_interface python3 -m pytest tests -q`); fuzz 17
+passed at FUZZ_ITERATIONS=1000 on seeds 1 and 99.
+
+Still open (not pinned, unchanged): extract_tenant verbatim X-Tenant;
+scope_claims_to_tenant on a string `roles`; a negative cap refuses everything
+(rejecting it at startup would be a deploy-visible config change, so left for
+a decision).
+
+### Integration run (dev infra up, 2026-12-30)
+
+All 23 skips are the live suites, which need an issued MCP service credential
+(FILEENGINE_MCP_KEY/FILEENGINE_MCP_SECRET, none set) and the FileEngine core
+:50051, which is deliberately stopped. Postgres/Redis/LDAP being up does not
+unblock them; not run.
