@@ -30,7 +30,8 @@ os.environ.setdefault("FILEENGINE_MCP_TENANT", "default")
 # server actually needs (a verified `mcp` key:secret) rather than an LDAP bind.
 from conftest import live, cleanup, fixtures_root  # noqa: E402
 
-pytestmark = live
+# Only the tests that need the core carry @live; the tool-surface invariants
+# below run offline (they were silently skipped by a module-wide pytestmark).
 
 
 def _tool_names():
@@ -48,6 +49,7 @@ def test_write_tools_present_by_default():
     assert not any("purge" in n for n in names)
 
 
+@live
 def test_create_write_is_append_only():
     """write_file appends a version; the prior version stays readable (recoverable)."""
     from fileengine_mcp import server
@@ -64,6 +66,7 @@ def test_create_write_is_append_only():
     cleanup(f, d)
 
 
+@live
 def test_restore_is_append_only():
     """restore_version adds a new version; it does not erase the one it overwrote."""
     from fileengine_mcp import server
@@ -81,6 +84,7 @@ def test_restore_is_append_only():
     cleanup(f, d)
 
 
+@live
 def test_move_and_copy():
     """Reorganising the tree is a WRITE, and this door does it.
 
@@ -121,6 +125,7 @@ def test_move_and_copy():
     cleanup(landed["doc.txt"], f, a, b)
 
 
+@live
 def test_metadata_write_and_clear():
     from fileengine_mcp import server
     d = server.create_directory(fixtures_root(), f"mcp_p2m_{os.getpid()}")
@@ -133,6 +138,7 @@ def test_metadata_write_and_clear():
     cleanup(f, d)
 
 
+@live
 def test_base64_roundtrip():
     import base64
     from fileengine_mcp import server

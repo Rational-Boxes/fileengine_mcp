@@ -29,7 +29,8 @@ os.environ.setdefault("FILEENGINE_MCP_TENANT", "default")
 # server actually needs (a verified `mcp` key:secret) rather than an LDAP bind.
 from conftest import live, cleanup, fixtures_root  # noqa: E402
 
-pytestmark = live
+# Only the tests that need the core carry @live; the tool-surface invariants
+# below run offline (they were silently skipped by a module-wide pytestmark).
 
 
 def _mkfile(mf, name):
@@ -38,6 +39,7 @@ def _mkfile(mf, name):
     return d, f
 
 
+@live
 def test_stat_and_exists():
     from fileengine_mcp import server
     d, f = _mkfile(server.mf, "s.txt")
@@ -50,6 +52,7 @@ def test_stat_and_exists():
     cleanup(f, d)
 
 
+@live
 def test_versions_and_time_travel():
     """The immutable-history guarantee: an old version is still readable after a
     newer write (time travel)."""
@@ -66,6 +69,7 @@ def test_versions_and_time_travel():
     cleanup(f, d)
 
 
+@live
 def test_metadata_and_permission():
     from fileengine_mcp import server
     d, f = _mkfile(server.mf, "m.txt")
@@ -89,6 +93,7 @@ def test_metadata_and_permission():
     cleanup(f, d)
 
 
+@live
 def test_version_resource_time_travel():
     """Read a historical version through the MCP resource URI."""
     from fileengine_mcp import server
