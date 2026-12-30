@@ -200,6 +200,9 @@ oracle that validates the raw segment. Mutant M28b (validate the lower-cased
 label again); M28 and M10 (host label not split) re-pointed at the changed
 source lines.
 
+Results: full suite 282 passed, 23 skipped (the live suites; they need an issued MCP service credential and the core); tenant-rule and fuzz tests at FUZZ_ITERATIONS=1000,
+seeds 1 and 99: green; mutation harness **34/34 killed**.
+
 ### Deploy note
 
 - A Host label containing non-ASCII letters that lower-case to ASCII now resolves
