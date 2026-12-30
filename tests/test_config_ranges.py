@@ -29,11 +29,18 @@ def test_zero_and_positive_caps_start(monkeypatch, key, value):
 
 
 def test_the_entry_points_refuse_to_start_on_a_negative_cap(monkeypatch):
+    import uvicorn
+
     from fileengine_mcp import server
     monkeypatch.setattr(server.config, "max_results", -1)
+    # Never actually serve: without the check main_http would listen forever.
+    served = []
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **k: served.append(a))
+    monkeypatch.setattr(server.server, "run", lambda *a, **k: served.append(a))
     with pytest.raises(SystemExit) as e:
         server.main_http()
     assert "MCP_MAX_RESULTS=-1" in str(e.value)
     with pytest.raises(SystemExit) as e:
         server.main()
     assert "MCP_MAX_RESULTS=-1" in str(e.value)
+    assert served == []
