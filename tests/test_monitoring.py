@@ -78,9 +78,11 @@ def test_metrics_render_is_valid_prometheus_exposition():
 
     assert 'fileengine_build_info{service="mcp",version="0.1.0"} 1' in body
     # Every family carries HELP and TYPE, which is what makes it machine-readable.
-    for line in body.splitlines():
-        if line.startswith("# TYPE "):
-            assert line.split()[-1] in {"gauge", "counter", "histogram", "summary"}
+    type_lines = [ln for ln in body.splitlines() if ln.startswith("# TYPE ")]
+    # The per-line check below is vacuous on a body with no TYPE lines at all.
+    assert type_lines, "no '# TYPE' lines in the exposition"
+    for line in type_lines:
+        assert line.split()[-1] in {"gauge", "counter", "histogram", "summary"}
     assert body.endswith("\n")
     assert metrics.CONTENT_TYPE.startswith("text/plain; version=0.0.4")
 

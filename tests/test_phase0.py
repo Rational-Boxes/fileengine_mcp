@@ -32,33 +32,49 @@ os.environ.setdefault("FILEENGINE_MCP_TENANT", "default")
 # server actually needs (a verified `mcp` key:secret) rather than an LDAP bind.
 from conftest import live, cleanup, fixtures_root  # noqa: E402
 
-pytestmark = live
+# Only the tests that need the core carry @live; the tool-surface invariants
+# below run offline (they were silently skipped by a module-wide pytestmark).
 
 
+@live
 def test_ldap_identity_resolved():
     from fileengine_mcp import server
     assert server.identity.authenticated
-    # testuser is a member of the default tenant's administrators group.
-    assert "administrators" in server.identity.roles
-    assert "system_admin" in server.identity.roles  # mapped from administrators
-    assert server.identity.tenant == "default"
+    # Roles come from LDAP for the uid the mcp key:secret was minted for, so a
+    # literal set would pin one fixture. This used to assert `administrators`
+    # AND `system_admin`, which no account can satisfy since H2/S12 (an
+    # administrators member maps to tenant_admin, never break-glass) — the test
+    # could only fail, and only nobody ran it. What must hold: roles resolved,
+    # in the configured tenant, and no reserved break-glass role from LDAP.
+    assert server.identity.roles, "the door resolved no roles for the agent"
+    assert "system_admin" not in server.identity.roles
+    assert server.identity.tenant == os.environ.get("FILEENGINE_MCP_TENANT", "default")
 
 
+@live
 def test_list_directory_root():
     from fileengine_mcp import server
+    fixture = fixtures_root()          # guarantees the root has >= 1 entry
     entries = server.list_directory("root")
     assert isinstance(entries, list)
+    # Without a known entry the per-row loop below could iterate zero times and
+    # pass on an empty (or wrongly-scoped) listing.
+    assert entries, "the tenant root listed nothing although a fixture folder exists"
     # A root past MCP_MAX_RESULTS ends with ONE truncation notice (server.py
     # cap_results). A long-lived dev tenant's root is that big; the notice is
     # by design and is only ever the last row, with no uid to act on.
-    if entries and entries[-1]["type"] == "notice":
+    truncated = entries[-1]["type"] == "notice"
+    if truncated:
         assert entries[-1]["uid"] == "" and "truncated" in entries[-1]["name"]
         entries = entries[:-1]
     for e in entries:
         assert {"uid", "name", "type", "size", "version_count"} <= set(e)
         assert e["type"] in ("file", "directory")
+    if not truncated:                  # a truncated page may legitimately omit it
+        assert fixture in {e["uid"] for e in entries}
 
 
+@live
 def test_read_file_roundtrip():
     """Create a file, write content, and read it back through the tools' client."""
     from fileengine_mcp import server

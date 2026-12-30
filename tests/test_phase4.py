@@ -123,8 +123,7 @@ def test_audit_record_is_structured_and_secret_free():
         audit.configure("")  # detach the temp file
 
 
-@live
-def test_confirmation_hint_annotations():
+def test_confirmation_hint_annotations():  # offline: it only lists tools
     from fileengine_mcp import server
     tools = {t.name: t for t in asyncio.run(server.server.list_tools())}
     assert tools["read_file"].annotations.readOnlyHint is True

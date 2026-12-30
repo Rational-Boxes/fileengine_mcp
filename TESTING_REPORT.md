@@ -1,0 +1,115 @@
+# Testing report: test/hardening-mutation-fuzz (2026-12-30)
+
+Scope: a review of the test suite for short-circuits, a curated mutation harness,
+seeded fuzz tests. No product source was changed. Everything below was run on
+this machine with the local dev services stopped, so every live suite was skipped.
+
+## How to run
+
+    PYTHONPATH=src:../python_interface python3 -m pytest tests -q
+    PYTHONPATH=src:../python_interface python3 tests/mutation/run_mutations.py          # all mutants
+    PYTHONPATH=src:../python_interface python3 tests/mutation/run_mutations.py --list
+    PYTHONPATH=src:../python_interface python3 tests/mutation/run_mutations.py --against tests/test_phase4.py,...
+    FUZZ_ITERATIONS=2000 FUZZ_SEED=7 PYTHONPATH=src:../python_interface python3 -m pytest tests/fuzz -q
+
+The fuzz defaults are 200 iterations and seed 20261230. Each failure message
+starts with `[FUZZ_SEED=<seed> target=<name> iteration=<n>]`. Mutant runs use 60
+iterations. The harness refuses to start if a target file has uncommitted changes,
+and it always restores the original bytes (try/finally plus atexit and signal handlers).
+
+## Counts
+
+| | passed | skipped | xfailed (strict) |
+|---|---|---|---|
+| baseline | 170 | 29 | 0 |
+| after | 198 | 23 | 4 |
+
+The 23 skips are all live tests. Their stated reason is true: no
+FILEENGINE_MCP_KEY/FILEENGINE_MCP_SECRET is set, and core :50051 is stopped. They
+were **not run**. Six tests that never needed the core are no longer skipped (see below).
+
+## Short-circuits found and fixed
+
+| file:line (before) | problem | fix |
+|---|---|---|
+| tests/test_phase0.py (module `pytestmark = live`) | `test_nothing_that_removes_is_on_the_surface` only inspects the tool registry, but the module-wide live mark skipped it whenever the core was down, so it never ran here | moved to a per-test `@live` on the tests that do need the core |
+| tests/test_phase1.py (module `pytestmark`) | same for `test_read_tools_present_and_no_culling` | same |
+| tests/test_phase2.py (module `pytestmark`) | same for `test_write_tools_present_by_default`, `test_read_only_mode_hides_writes`, `test_no_environment_setting_can_add_a_removal_tool` (the env-cannot-add-delete invariant) | same; `test_append_only...` stays live |
+| tests/test_phase4.py `test_confirmation_hint_annotations` | carried `@live` but is pure introspection | `@live` removed |
+| tests/test_phase0.py `test_ldap_identity_resolved` | asserted the MCP identity holds administrators AND system_admin, which became impossible after the reserved-role work (H2/S12). The test could never pass live | asserts non-empty roles, no system_admin, and tenant == FILEENGINE_MCP_TENANT |
+| tests/test_phase0.py `test_list_directory_root` | passed on any reply, including an empty listing | creates the fixture root first, asserts the listing is non-empty, and checks the fixture uid is present unless the listing is truncated |
+| tests/test_monitoring.py TYPE-line loop | iterated over the TYPE lines it found, so with zero lines it asserted nothing | collects the lines and asserts there is at least one |
+
+## Mutation testing
+
+23 mutants on guards.py, http_auth.py, tenant_access.py, tenant_state.py,
+token_store.py, token_revocation.py and server.py.
+**Original suite: 11 killed, 12 survived. Hardened suite: 23 killed, 0 survived.**
+(M22 was killed by the original phase2 test only once that test was un-gated. With
+the original module mark it was skipped, so it is counted as a survivor.)
+
+| id | file | mutation | original suite | hardened suite | killed by |
+|---|---|---|---|---|---|
+| M01 | `guards.py` | write cap off-by-one (> becomes >=) | survived | killed | `test_guard_wiring_offline.py::test_caps_admit_exactly_the_limit_and_refuse_one_more` |
+| M02 | `guards.py` | read_capped ignores the zero-disables rule | killed | killed | `test_phase4.py::test_a_zero_cap_disables_the_limit` |
+| M03 | `guards.py` | cap_results truncates at the limit (> becomes >=) | survived | killed | `test_guard_wiring_offline.py::test_caps_admit_exactly_the_limit_and_refuse_one_more` |
+| M04 | `guards.py` | allow-list cycle guard admits instead of refusing | survived | killed | `test_fuzz_inputs.py::test_fuzz_within_allowlist_matches_the_oracle_including_cycles` |
+| M05 | `guards.py` | walking off the top of the tree admits | killed | killed | `test_phase4.py::test_within_allowlist` |
+| M06 | `http_auth.py` | bearer no longer bound to its issuing tenant | killed | killed | `test_tenant_bound_identity.py::test_a_token_from_one_tenant_is_refused_in_another` |
+| M07 | `http_auth.py` | Basic path ignores an unauthenticated role lookup | survived | killed | `test_guard_wiring_offline.py::test_a_verified_key_whose_uid_has_no_roles_here_is_refused` |
+| M08 | `http_auth.py` | tenant-state gate result ignored | survived | killed | `test_guard_wiring_offline.py::test_a_refusing_tenant_gate_refuses_an_otherwise_valid_bearer` |
+| M09 | `http_auth.py` | reserved X-Tenant check becomes case-sensitive | survived | killed | `test_fuzz_inputs.py::test_fuzz_extract_tenant_never_yields_a_reserved_label` |
+| M10 | `http_auth.py` | <tenant>-<iface> host label not split | survived | killed | `test_fuzz_inputs.py::test_fuzz_extract_tenant_never_yields_a_reserved_label` |
+| M11 | `tenant_access.py` | '*' no longer escaped in LDAP filter values | killed | killed | `test_ldap_filter_escaping.py` |
+| M12 | `tenant_access.py` | reserved prefix becomes an exact match | killed | killed | `test_reserved_role_policy.py` |
+| M13 | `tenant_access.py` | tenant groups named like reserved roles pass through | killed | killed | `test_reserved_role_policy.py` |
+| M14 | `tenant_access.py` | token for a non-member tenant yields [] instead of refusal | survived | killed | `test_fuzz_inputs.py::test_fuzz_scope_claims_never_admits_an_absent_tenant` |
+| M15 | `tenant_access.py` | role lookup error fails OPEN as administrators | killed | killed | `test_tenant_membership_invariant.py::test_role_lookup_failure_fails_closed` |
+| M16 | `tenant_state.py` | any non-suspended state admits | killed | killed | `test_tenant_state.py`, `test_fuzz_inputs.py::test_fuzz_tenant_gate_admits_only_a_found_live_tenant` |
+| M17 | `tenant_state.py` | admission and refusal TTLs swapped | killed | killed | `test_tenant_state.py` |
+| M18 | `token_store.py` | expired bearer tokens still resolve | killed | killed | `test_phase3.py::test_token_store_issue_resolve_and_expiry` |
+| M19 | `token_revocation.py` | token issued in the epoch second is permitted (> becomes >=) | killed | killed | `test_token_revocation.py` |
+| M20 | `server.py` | subtree allow-list check dropped from the tool wrapper | survived | killed | `test_guard_wiring_offline.py` |
+| M21 | `server.py` | write cap call dropped from write_file | survived | killed | `test_guard_wiring_offline.py::test_the_write_cap_refuses_before_the_put` |
+| M22 | `server.py` | MCP_READ_ONLY no longer hides write tools | survived | killed | `test_phase2.py::test_read_only_mode_hides_writes` |
+| M23 | `server.py` | a denial audited as ok | survived | killed | `test_guard_wiring_offline.py::test_the_allowlist_admits_a_descendant_and_refuses_a_sibling` |
+
+Tests added to kill the survivors: `tests/test_guard_wiring_offline.py` (11 tests).
+It drives the real guard wiring through a fake core: subtree allowlist descendant vs
+sibling (with audit denied/ok), root refused, a write outside the allowlist never
+reaches put, the write cap is checked before put (the exact limit is allowed), the
+read cap, an unknown version is audited, the root alias is normalised, content
+encoding, cap boundaries, tenant-gate refusal on a bearer, and Basic auth with
+unauthenticated roles returning None.
+
+## Fuzz targets (tests/fuzz/test_fuzz_inputs.py, helpers in tests/fuzz/_fuzzlib.py)
+
+| target | property |
+|---|---|
+| http_auth.decode_basic | a well-formed key:secret round-trips exactly; lone surrogates, missing colon and invalid UTF-8 give None; garbage gives None or a 2-tuple, never an exception; other schemes and wrong-case `basic` give None |
+| tenant_access.extract_tenant | never yields a reserved label, whatever the Host/X-Tenant |
+| guards.within_allowlist | agrees with an independent ancestry oracle, including cycles and missing parents; a chain deeper than max depth is refused |
+| guards.read_capped / cap_results | at most a positive limit is returned, truncation is flagged exactly when items exceed it, and zero disables the cap; limits are drawn from the out-of-range number set |
+| escape_filter_value | no live LDAP specials remain; round-trips |
+| reserved-role stripping | reserved roles never survive |
+| scope_claims_to_tenant | never admits a tenant that is absent from the claims |
+| TenantStateGate | admits only a found, live tenant |
+| token store | unknown bearers never resolve |
+| RevocationChecker | an iat at or before the epoch is refused, a later one is permitted, for ints/floats/strings/2**63/2**64/negatives/NaN |
+
+Checked at 500 iterations on seeds 20261230 and 1 to 5.
+
+## Product bugs (pinned, not fixed)
+
+- **Non-finite iat is never revocable** (low; the iat is MCP-internal).
+  `token_revocation._as_seconds` accepts `inf`, `"inf"`, `"Infinity"` and
+  `1e309`, so such a token is always "after" every revocation epoch. Pinned:
+  `tests/fuzz/test_fuzz_inputs.py::test_a_non_finite_iat_is_refused_when_an_epoch_exists`
+  (xfail strict, 4 params).
+
+## Gaps and recommendations (not pinned)
+
+- extract_tenant returns X-Tenant verbatim, with no lowercasing or label validation. Downstream lookups must not assume a canonical form.
+- scope_claims_to_tenant would iterate the characters of a string `roles` claim. The claims are signed, so this is low risk.
+- A negative cap refuses everything. That fails closed, but it is probably a config error that should be rejected at startup.
+- Live suites (phase0 to phase4 live parts, monitoring live) need an issued MCP service credential and a running core. They were not run here.
