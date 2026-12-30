@@ -54,8 +54,8 @@ CASES = [
          replace="if explicit and explicit not in reserved:",
          tests=[F + "::test_fuzz_extract_tenant_never_yields_a_reserved_label"]),
     dict(id="M10", file=H, desc="<tenant>-<iface> host label not split",
-         find='first = labels[0].strip().lower().split("-", 1)[0]',
-         replace='first = labels[0].strip().lower()',
+         find='raw = labels[0].strip().split("-", 1)[0]',
+         replace='raw = labels[0].strip()',
          # The fuzz property alone no longer kills it: an unsplit "acme-drive"
          # now fails the tenant-name rule and falls to the default anyway.
          tests=[F + "::test_fuzz_extract_tenant_never_yields_a_reserved_label",

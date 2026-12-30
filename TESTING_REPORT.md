@@ -197,7 +197,8 @@ Tests (`test_tenant_name_rule.py`): KELVIN SIGN, fullwidth, dotted capital I, lo
 s, sharp s and accented labels (plain and `-iface`) are the default, not a
 tenant; a seeded fuzz over labels mixing ASCII with those letters against an
 oracle that validates the raw segment. Mutant M28b (validate the lower-cased
-label again); M28 re-pointed at the changed source line.
+label again); M28 and M10 (host label not split) re-pointed at the changed
+source lines.
 
 ### Deploy note
 
