@@ -56,7 +56,10 @@ CASES = [
     dict(id="M10", file=H, desc="<tenant>-<iface> host label not split",
          find='first = labels[0].strip().lower().split("-", 1)[0]',
          replace='first = labels[0].strip().lower()',
-         tests=[F + "::test_fuzz_extract_tenant_never_yields_a_reserved_label"]),
+         # The fuzz property alone no longer kills it: an unsplit "acme-drive"
+         # now fails the tenant-name rule and falls to the default anyway.
+         tests=[F + "::test_fuzz_extract_tenant_never_yields_a_reserved_label",
+                T + "::test_a_host_label_keeps_the_interface_split_and_lower_casing"]),
     dict(id="M11", file=TA, desc="'*' no longer escaped in LDAP filter values",
          find='if ch in "\\\\*()\\x00" else ch',
          replace='if ch in "\\\\()\\x00" else ch',
