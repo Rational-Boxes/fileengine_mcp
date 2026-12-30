@@ -109,9 +109,9 @@ Checked at 500 iterations on seeds 20261230 and 1 to 5.
 
 ## Gaps and recommendations (not pinned)
 
-- extract_tenant returns X-Tenant verbatim, with no lowercasing or label validation. Downstream lookups must not assume a canonical form.
+- ~~extract_tenant returns X-Tenant verbatim~~ — resolved (decision 1, below).
 - scope_claims_to_tenant would iterate the characters of a string `roles` claim. The claims are signed, so this is low risk.
-- A negative cap refuses everything. That fails closed, but it is probably a config error that should be rejected at startup.
+- ~~A negative cap refuses everything~~ — resolved (decision 4, below).
 - Live suites (phase0 to phase4 live parts, monitoring live) need an issued MCP service credential and a running core. They were not run here.
 
 ## Resolved (fix/hardening-findings, 2026-12-30)
@@ -128,10 +128,52 @@ Counts after: 204 passed, 23 skipped, 0 xfailed
 (`PYTHONPATH=src:../python_interface python3 -m pytest tests -q`); fuzz 17
 passed at FUZZ_ITERATIONS=1000 on seeds 1 and 99.
 
-Still open (not pinned, unchanged): extract_tenant verbatim X-Tenant;
-scope_claims_to_tenant on a string `roles`; a negative cap refuses everything
-(rejecting it at startup would be a deploy-visible config change, so left for
-a decision).
+Still open (not pinned, unchanged): scope_claims_to_tenant on a string `roles`.
+(The verbatim X-Tenant and the negative cap were decided by the user on
+2026-12-30; see the next section.)
+
+## Resolved by the user's decisions (fix/hardening-findings, 2026-12-30)
+
+Both items were under "Gaps and recommendations" / "Still open" waiting for a
+decision; the user decided them as follows.
+
+| item | decision | fix |
+|---|---|---|
+| X-Tenant passed through verbatim | 1: a tenant name from a request is a tenant only if it fully matches `[a-z0-9_]+` (the console's tenant-id rule, as webdav_bridge applies it), lower-cased first; anything else fails closed | `tenant_access.py`: new `TENANT_NAME` / `valid_tenant_name` (ASCII only, so KELVIN SIGN cannot lower-case into `k`; `fullmatch`; shared verbatim with the other Python doors). `http_auth.extract_tenant`: an explicit X-Tenant (only HTTP OWS trimmed) that is not a tenant name returns `""`; a Host label that is not one is no tenant (the configured default). `http_app.py`: `""` is a 400 `{"error": "invalid X-Tenant"}` on the MCP endpoint and on `/auth/token`, before any credential is resolved. Reserved labels keep their handling |
+| 422 from csai surfaced as a service fault | 4: an unexpected upstream status is a bad request | `csai_client._post`: 422 maps to `BadRequest` like 400; `_detail` keeps the messages of FastAPI's list-shaped 422 detail. 5xx stay `RuntimeError` |
+| negative cap refuses every call | 4: out-of-range config is rejected and logged at startup | `config.Config.check`: a negative `MCP_MAX_READ_BYTES`, `MCP_MAX_WRITE_BYTES` or `MCP_MAX_RESULTS` raises `ConfigError` and logs `refusing to start: <KEY>=<value> is out of range ...`; `server.main` / `server.main_http` call it first and exit with that message. 0 still disables a cap |
+
+Tests: `tests/test_tenant_name_rule.py` (new: the rule, both refusal paths, the
+reserved and case-variant cases, the Host split), `tests/test_config_ranges.py`
+(new), two 422/5xx tests in `tests/test_read_text.py`. Fuzz: new targets
+`test_fuzz_valid_tenant_name_matches_the_oracle` (independent oracle, hostile
+strings, wrong types, numbers, KELVIN SIGN, dotted-I, Cyrillic) and
+`test_fuzz_extract_tenant_never_passes_an_unusable_name_through`; the existing
+extract_tenant target now asserts the rule instead of verbatim pass-through.
+New mutants M25–M33 (fullmatch→match, ASCII check dropped, verbatim X-Tenant,
+unchecked Host label, each 400 dropped, 422 unmapped, negative cap accepted,
+entry point skipping the check). M10 (host label not split) gained an explicit
+killing test, since an unsplit `acme-drive` now also fails the rule.
+
+Counts after: 274 passed, 23 skipped (the live suites, as before), 0 xfailed.
+Fuzz: 19 passed at the default seed and at FUZZ_ITERATIONS=1000 on seeds 1,
+7 and 99. Mutation: **33 killed, 0 survived**.
+
+Not changed: the `{tenant}` segment of the `fileengine://{tenant}/...` resource
+URIs is ignored (the session's tenant is always used), so it is never passed on.
+
+### Deploy notes (decisions 1 and 4)
+
+- An `X-Tenant` header that is not `[a-z0-9_]+` after lower-casing (e.g.
+  `my-tenant`, `acme.corp`, a value with spaces) used to be passed to LDAP and
+  the core verbatim; it is now a **400** on `/mcp` and `/auth/token`. A
+  mixed-case header now acts in the lower-cased tenant. Check that no MCP
+  client sends such a header.
+- A Host whose first label (after the `-<interface>` split) is not a tenant
+  name now resolves to `FILEENGINE_MCP_TENANT` instead of being used as-is.
+- `MCP_MAX_READ_BYTES`, `MCP_MAX_WRITE_BYTES`, `MCP_MAX_RESULTS`: a negative
+  value now **refuses startup** (previously every call was refused). Check the
+  production values before deploying.
 
 ### Integration run (dev infra up, 2026-12-30)
 
